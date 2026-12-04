@@ -28,7 +28,7 @@ input,select{font:inherit;color:#fff;background:rgba(255,255,255,.06);border:1px
 select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#fff 50%),linear-gradient(135deg,#fff 50%,transparent 50%);background-position:calc(100% - 22px) 22px,calc(100% - 16px) 22px;background-size:6px 6px;background-repeat:no-repeat}
 .pill{height:48px;padding:0 18px;border-radius:24px;background:rgba(255,255,255,.12);white-space:nowrap}
 .primary{background:var(--accent);font-weight:600}
-.singing{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(210,77,101,.18);border:1px solid var(--accent);border-radius:14px;padding:8px 8px 8px 14px}
+.singing{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#000;border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:8px 8px 8px 14px}
 .singing b{font-weight:600}
 .list{display:flex;flex-direction:column;gap:2px}
 .item{display:flex;align-items:center;gap:10px;padding:8px 4px;border-radius:12px}
@@ -54,12 +54,22 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2A2338;padding:12px 20px;border-radius:24px;opacity:0;transition:opacity .2s,transform .25s cubic-bezier(.34,1.56,.64,1);pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(-6px)}
 .hidden{display:none!important}
-#pickName{border:1px solid transparent;border-radius:16px;padding:12px;margin:-12px}
-#pickName.pulse{animation:nudge 2.6s ease-in-out infinite}
-@keyframes nudge{0%,100%{border-color:rgba(210,77,101,.25);box-shadow:0 0 0 0 rgba(210,77,101,0)}50%{border-color:rgba(210,77,101,1);box-shadow:0 0 0 6px rgba(210,77,101,.28)}}
+#pickName{border:2px solid rgba(255,255,255,.35);border-radius:16px;padding:12px;margin:-12px;background:linear-gradient(45deg,#E8352A,#F89A2C)}
+#pickName label{color:#fff;font-weight:600}
+#pickName select,#pickName input{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.45)}
+#pickName input::placeholder{color:rgba(255,255,255,.8)}
+#pickName .pill{background:rgba(0,0,0,.3)}
+#pickName.pulse{animation:nudge 2.8s ease-in-out infinite}
+@keyframes nudge{0%,100%{filter:brightness(.88);box-shadow:0 0 0 0 rgba(248,120,42,0);border-color:rgba(255,255,255,.3)}50%{filter:brightness(1.06);box-shadow:0 0 0 7px rgba(248,120,42,.3);border-color:rgba(255,255,255,.95)}}
+.tabs{display:flex;gap:8px;align-items:center;margin:8px 0 4px}
+.tab{height:40px;padding:0 14px;border-radius:20px;background:transparent;border:1px solid rgba(255,255,255,.25);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
+.tab.on{background:var(--accent);border-color:var(--accent);font-weight:600}
+.tabs .ib{margin-left:auto}
+.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 #results .t1{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sec{font-size:13px;color:var(--pink);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 4px}
-@media (prefers-reduced-motion:reduce){button,.toast{transition:none}#pickName.pulse{animation:none;border-color:var(--accent)}}
+@media (prefers-reduced-motion:reduce){button,.toast{transition:none}#pickName.pulse{animation:none}.spin svg{animation:none}}
 </style>
 </head>
 <body>
@@ -129,7 +139,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   let singer = null;
   let names = store.get('kq-names', []);
   let machineNames = [], listName = '';
-  let state = null, lastStateAt = 0, rid = null, sections = [];
+  let state = null, lastStateAt = 0, rid = null;
   const added = new Set();
   const diag = { room, relayOk: null, stateStream: 'closed', resStream: 'closed', lastSend: '', lastError: '' };
 
@@ -191,12 +201,15 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
         const res = JSON.parse(ev.message);
         if (res.rid !== rid) return;
         clearTimeout(searchTimer);
-        if (res.error) { $('results').innerHTML = `<p class="muted">${esc(res.error)}</p>`; return; }
-        sections = res.sections ? res.sections.filter(x => x.items && x.items.length) : [{ t: '', items: res.items || [] }];
+        if (res.error) { sug.loading = false; $('results').innerHTML = `<p class="muted">${esc(res.error)}</p>`; return; }
+        if (res.like || res.queue) {
+          if (res.like) sug.like = res.like;
+          if (res.queue) sug.queue = res.queue;
+          sug.loading = false; sug.page = 0; mode = 'suggest';
+        } else {
+          mode = 'search'; searchItems = res.items || [];
+        }
         renderResults();
-        if (!sections.some(x => x.items.length)) $('results').innerHTML = res.sections
-          ? '<p class="muted">No similar karaoke songs found. Search for another one above.</p>'
-          : '<p class="muted">No karaoke versions found. Try adding the artist.</p>';
       } catch (e) {}
     };
   }
@@ -216,13 +229,17 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     renderQueue(); renderStatus();
   }
 
-  // ---------- search
-  let searchTimer = null;
+  // ---------- search + suggestions
+  let searchTimer = null, mode = 'none', searchItems = [];
+  const PAGE = 6;
+  const sug = { like: [], queue: [], seed: null, tab: 'like', page: 0, loading: false, shown: new Set() };
+
   $('searchForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const q = $('q').value.trim(); if (!q) return;
     $('q').blur();
     rid = Math.random().toString(36).slice(2, 10);
+    mode = 'none';
     $('results').innerHTML = '<p class="muted">Searching on the machine…</p>';
     if (await send({ t: 'search', q, rid })) {
       clearTimeout(searchTimer);
@@ -230,48 +247,85 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     }
   });
 
+  function askSuggestions(which, seedV, shuffle) {
+    rid = Math.random().toString(36).slice(2, 10);
+    sug.loading = true; renderResults();
+    send({ t: 'suggest', v: seedV, ti: sug.seed.ti, rid, which, shuffle: !!shuffle, x: [...sug.shown].slice(-60) });
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { if (sug.loading) { sug.loading = false; renderResults(); } }, 25000);
+  }
+
+  function refreshSuggestions() {
+    if (sug.loading) return;
+    const list = sug[sug.tab];
+    if ((sug.page + 1) * PAGE < list.length) { sug.page++; renderResults(); return; }
+    // all shown: dig one step further for fresh ones
+    if (sug.tab === 'like') {
+      const from = list.length ? list[Math.floor(Math.random() * list.length)].v : sug.seed.v;
+      askSuggestions('like', from, false);
+    } else askSuggestions('queue', sug.seed.v, true);
+  }
+
+  function row(it) {
+    const key = (singer || '') + '|' + it.v;
+    const isAdded = singer && added.has(key);
+    const r = document.createElement('div'); r.className = 'item';
+    r.innerHTML = `<img alt="" loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(it.v)}/mqdefault.jpg">
+      <div class="txt"><div class="t1">${esc(it.ti)}</div><div class="t2">${esc(it.u || '')} · ${fmt(it.d)}</div></div>`;
+    if (!isAdded) {
+      const nxt = document.createElement('button'); nxt.className = 'ib'; nxt.type = 'button';
+      nxt.setAttribute('aria-label', 'Play ' + it.ti + ' next'); nxt.innerHTML = ICON.next;
+      nxt.disabled = !singer; nxt.onclick = () => add(it, 'top');
+      r.appendChild(nxt);
+    }
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'add' + (isAdded ? ' done' : ''); b.textContent = isAdded ? 'Added' : 'Add';
+    b.disabled = !singer && !isAdded;
+    b.onclick = () => { if (!isAdded) add(it, 'end'); };
+    r.appendChild(b);
+    return r;
+  }
+
   function renderResults() {
     const box = $('results');
-    if (!sections.length) { if (!box.querySelector('p')) box.innerHTML = ''; return; }
+    if (mode === 'none') return;
     box.innerHTML = '';
-    for (const sec of sections) {
-    if (sec.t) box.insertAdjacentHTML('beforeend', `<div class="sec">${esc(sec.t)}</div>`);
-    for (const it of sec.items) {
-      const key = (singer || '') + '|' + it.v;
-      const isAdded = singer && added.has(key);
-      const row = document.createElement('div'); row.className = 'item';
-      row.innerHTML = `<img alt="" loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(it.v)}/mqdefault.jpg">
-        <div class="txt"><div class="t1">${esc(it.ti)}</div><div class="t2">${esc(it.u || '')} · ${fmt(it.d)}</div></div>`;
-      if (!isAdded) {
-        const nxt = document.createElement('button'); nxt.className = 'ib'; nxt.type = 'button';
-        nxt.setAttribute('aria-label', 'Play ' + it.ti + ' next'); nxt.innerHTML = ICON.next;
-        nxt.disabled = !singer; nxt.onclick = () => add(it, 'top');
-        row.appendChild(nxt);
-      }
-      const b = document.createElement('button'); b.type = 'button';
-      b.className = 'add' + (isAdded ? ' done' : ''); b.textContent = isAdded ? 'Added' : 'Add';
-      b.disabled = !singer && !isAdded;
-      b.onclick = () => { if (!isAdded) add(it, 'end'); };
-      row.appendChild(b);
-      box.appendChild(row);
+    if (!singer) box.insertAdjacentHTML('beforeend', '<p class="muted">Pick your name above to add songs.</p>');
+    if (mode === 'search') {
+      if (!searchItems.length) { box.insertAdjacentHTML('beforeend', '<p class="muted">No karaoke versions found. Try adding the artist.</p>'); return; }
+      searchItems.forEach(it => box.appendChild(row(it)));
+      return;
     }
+    // suggestions: two tabs and a refresh
+    const bar = document.createElement('div'); bar.className = 'tabs';
+    const tabs = [['like', 'Like last song'], ['queue', 'Like the queue']];
+    for (const [id, label] of tabs) {
+      const t = document.createElement('button'); t.type = 'button'; t.className = 'tab' + (sug.tab === id ? ' on' : '');
+      t.textContent = label; t.setAttribute('aria-pressed', sug.tab === id);
+      t.onclick = () => { if (sug.tab !== id) { sug.tab = id; sug.page = 0; renderResults(); } };
+      bar.appendChild(t);
     }
-    if (!singer) box.insertAdjacentHTML('afterbegin', '<p class="muted">Pick your name above to add songs.</p>');
+    const rf = document.createElement('button'); rf.type = 'button'; rf.className = 'ib' + (sug.loading ? ' spin' : '');
+    rf.setAttribute('aria-label', 'More suggestions'); rf.innerHTML = ICON.refresh; rf.disabled = sug.loading;
+    rf.onclick = refreshSuggestions;
+    bar.appendChild(rf);
+    box.appendChild(bar);
+    const list = sug[sug.tab].slice(sug.page * PAGE, sug.page * PAGE + PAGE);
+    if (sug.loading) { box.insertAdjacentHTML('beforeend', '<p class="muted">Finding songs…</p>'); return; }
+    if (!list.length) { box.insertAdjacentHTML('beforeend', '<p class="muted">Nothing new here. Tap refresh, or search above.</p>'); return; }
+    list.forEach(it => { sug.shown.add(it.v); box.appendChild(row(it)); });
   }
 
   async function add(it, pos) {
     if (!singer) { toast('Pick your name first'); $('nameSel').focus(); return; }
     if (await send({ t: 'add', s: singer, v: it.v, ti: it.ti, u: it.u, d: it.d, pos })) {
-      added.add(singer + '|' + it.v); renderResults();
+      added.add(singer + '|' + it.v);
       toast(pos === 'top' ? 'Playing next for ' + singer : 'Added for ' + singer);
-      // swap the results for songs like the one just picked, then songs like the rest of the queue
-      rid = Math.random().toString(36).slice(2, 10);
-      sections = [];
-      $('results').innerHTML = '<p class="muted">Finding songs like “' + esc(it.ti) + '”…</p>';
+      // swap the results for songs like the one just picked (tab 1) and like the rest of the queue (tab 2)
       $('q').value = '';
-      send({ t: 'suggest', v: it.v, ti: it.ti, rid });
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { if (!sections.length) $('results').innerHTML = '<p class="muted">Search for another song above.</p>'; }, 25000);
+      mode = 'suggest';
+      sug.seed = { v: it.v, ti: it.ti }; sug.tab = 'like'; sug.page = 0; sug.like = []; sug.queue = []; sug.shown = new Set();
+      askSuggestions('both', it.v, false);
     }
   }
 
@@ -337,6 +391,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     down: `<svg ${S}><path d="M6 9l6 6 6-6"/></svg>`,
     top: `<svg ${S}><path d="M5 5h14M7 14l5-5 5 5M12 9v11"/></svg>`,
     x: `<svg ${S}><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+    refresh: `<svg ${S}><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M20 4v5h-5"/></svg>`,
     next: `<svg ${S}><path d="M3 6h11M3 12h11M3 18h6"/><path d="M15 14l6 4-6 4z" fill="#fff"/></svg>`
   };
 
