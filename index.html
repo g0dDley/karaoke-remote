@@ -338,6 +338,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     if (!n) return;
     if (!names.includes(n)) { names.push(n); store.set('kq-names', names); }
     singer = n; buzz(12);
+    if (!machineNames.includes(n)) { machineNames = machineNames.concat([n]); send({ t: 'name', n }); }
     closeSheet('whoScrim');
     renderNames();
     toast('Hi ' + n + ' — pick a song');
