@@ -418,7 +418,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     return JSON.parse(dec.decode(pt));
   }
   async function send(cmd) {
-    if (!client || !client.connected) { toast('Still connecting… try again in a second'); connect(); return false; }
+    if (!client || !client.connected) { toast('Still connecting… try again in a second'); if (!client) connect(); return false; }
     try {
       client.publish(T.c, await seal(cmd), { qos: 0 });
       diag.lastSend = new Date().toLocaleTimeString() + ' ' + cmd.t;
@@ -542,10 +542,13 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   function fetchDiscover(seedV) {
     rid = Math.random().toString(36).slice(2, 10);
     disc.rid = rid; disc.loading = true; renderResults();
+    const d = disc;
+    d.noAnswer = false;
     send({ t: 'browse', kind: disc.kind, v: seedV || '', ti: disc.seed ? disc.seed.ti : '', vibe: disc.vibe || '',
-           artist: disc.artist || '', a: disc.attempt, x: [...disc.shown].slice(-80), rid });
+           artist: disc.artist || '', a: disc.attempt, x: [...disc.shown].slice(-80), rid })
+      .then(ok => { if (!ok && d === disc && d.loading) { d.loading = false; d.noAnswer = true; renderResults(); } });
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { if (disc.loading) { disc.loading = false; renderResults(); } }, 30000);
+    searchTimer = setTimeout(() => { if (d === disc && d.loading) { d.loading = false; d.noAnswer = true; renderResults(); } }, 30000);
   }
   function refreshDiscover() {
     if (disc.loading) return;
@@ -649,7 +652,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     box.insertAdjacentHTML('beforeend', `<div class="label" style="margin:14px 0 2px">${esc(disc.title)}</div>`);
     const items = disc.items.slice(disc.page * PAGE, disc.page * PAGE + PAGE);
     if (disc.loading) { box.insertAdjacentHTML('beforeend', '<p class="muted" style="padding:14px 0">Finding songs…</p>'); return; }
-    if (!items.length) { box.insertAdjacentHTML('beforeend', '<p class="muted" style="padding:14px 0">Nothing new here. Tap refresh, pick a vibe, or search.</p>'); return; }
+    if (!items.length) { box.insertAdjacentHTML('beforeend', disc.noAnswer ? '<p class="muted" style="padding:14px 0">The machine didn’t answer. Check it’s on with the Karaoke app open, then tap refresh.</p>' : '<p class="muted" style="padding:14px 0">Nothing new here. Tap refresh, pick a vibe, or search.</p>'); return; }
     items.forEach((it, i) => { disc.shown.add(it.v); box.appendChild(row(it, i)); });
   }
 
