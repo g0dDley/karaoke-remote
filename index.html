@@ -67,10 +67,14 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim);text-transform:upper
 .ddbtn[aria-expanded="true"] svg{transform:rotate(180deg)}
 .dd{display:flex;flex-direction:column;max-height:min(46vh,340px);overflow-y:auto;border-radius:14px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.3);overscroll-behavior:contain;animation:ddIn .22s var(--out)}
 @keyframes ddIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-.dd button{min-height:48px;padding:0 16px;text-align:left;font-size:16px;font-weight:500;border-bottom:1px solid rgba(255,255,255,.14);display:flex;align-items:center;justify-content:space-between}
-.dd button:last-child{border-bottom:0}
-.dd button:hover,.dd button:active{background:rgba(0,0,0,.25)}
-.dd button::after{content:'›';opacity:.6;font-size:20px}
+.dd .ddrow{display:flex;align-items:center;min-height:48px;border-bottom:1px solid rgba(255,255,255,.14)}
+.dd .ddrow:last-child{border-bottom:0}
+.dd .pick{flex:1;min-width:0;align-self:stretch;padding:0 16px;text-align:left;font-size:16px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd .pick:hover,.dd .pick:active{background:rgba(0,0,0,.25)}
+.dd .dots{width:44px;align-self:stretch;font-size:22px;line-height:1;opacity:.75;flex:none}
+.dd .ddrow.edit{padding:6px;gap:6px}
+.dd .ddrow.edit input{height:40px;border-radius:12px;background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.55)}
+.dd .ddrow.edit .btn{height:40px;padding:0 14px}
 .newrow{display:flex;gap:8px}
 .namebox input{background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.5)}
 .namebox input::placeholder{color:rgba(255,255,255,.85)}
@@ -277,21 +281,47 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     for (const n of names) if (!all.some(m => m.toLowerCase() === n.toLowerCase())) all.push(n);
     return all;
   }
-  let ddOpen = true;
+  let ddOpen = true, editing = null;
   function nameButtons(box) {
     box.innerHTML = '';
     const all = allNames();
     for (const n of all) {
-      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'option'); b.textContent = n;
+      const row = document.createElement('div'); row.className = 'ddrow';
+      if (editing === n) {
+        row.classList.add('edit');
+        const inp = document.createElement('input'); inp.value = n; inp.maxLength = 24; inp.setAttribute('aria-label', 'New name for ' + n); inp.enterKeyHint = 'done';
+        const sv = document.createElement('button'); sv.type = 'button'; sv.className = 'btn primary'; sv.textContent = 'Save';
+        const cx = document.createElement('button'); cx.type = 'button'; cx.className = 'btn ghost'; cx.textContent = 'Cancel';
+        const go = () => { editing = null; renameName(n, inp.value); };
+        sv.onclick = go; cx.onclick = () => { editing = null; renderNames(); };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') cx.onclick(); });
+        row.append(inp, sv, cx);
+        box.appendChild(row);
+        requestAnimationFrame(() => { inp.focus(); inp.select(); });
+        continue;
+      }
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'pick'; b.setAttribute('role', 'option'); b.textContent = n;
       b.onclick = () => { ddOpen = true; setSinger(n); };
-      box.appendChild(b);
+      const d = document.createElement('button'); d.type = 'button'; d.className = 'dots'; d.textContent = '⋮'; d.setAttribute('aria-label', 'Change ' + n + '’s name');
+      d.onclick = () => { buzz(6); editing = n; renderNames(); };
+      row.append(b, d);
+      box.appendChild(row);
     }
     box.classList.toggle('hidden', !all.length || (box.id === 'names' && !ddOpen));
     if (box.id === 'names') {
       $('ddBtn').classList.toggle('hidden', !all.length);
       $('ddBtn').setAttribute('aria-expanded', String(ddOpen));
-      $('ddTxt').textContent = 'Choose your name · ' + all.length + (all.length === 1 ? ' singer' : ' singers');
     }
+  }
+  function renameName(from, to) {
+    to = (to || '').trim().slice(0, 24);
+    if (!to || to === from) { renderNames(); return; }
+    names = names.includes(to) ? names.filter(x => x !== from) : names.map(x => x === from ? to : x);
+    store.set('kq-names', names);
+    if (machineNames.includes(from)) { machineNames = machineNames.includes(to) ? machineNames.filter(x => x !== from) : machineNames.map(x => x === from ? to : x); send({ t: 'rename', from, to }); }
+    if (singer === from) singer = to;
+    renderNames();
+    toast(from + ' is now ' + to);
   }
   $('ddBtn').addEventListener('click', () => { buzz(6); ddOpen = !ddOpen; nameButtons($('names')); });
   function renderNames() {
@@ -447,7 +477,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     if (state && s.at < state.at) return;
     const prevKeys = state && state.q ? state.q.map(x => x.k).join() : null;
     state = s; lastStateAt = s.at;
-    if (Array.isArray(s.names) && JSON.stringify(s.names) !== JSON.stringify(machineNames)) { machineNames = s.names; if (!singer) renderNames(); }
+    if (Array.isArray(s.names) && JSON.stringify(s.names) !== JSON.stringify(machineNames)) { machineNames = s.names; if (!singer && !editing) renderNames(); }
     $('nowWho').textContent = s.now ? 'Now singing · ' + (s.now.s || 'Autoplay') : 'Now singing';
     $('nowTi').textContent = s.now ? s.now.ti : 'Nothing playing yet';
     showArt(s.now);
