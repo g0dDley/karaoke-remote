@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0E0B16">
 <title>Karaoke Queue</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
+<script src="mqtt.min.js?v=5101"></script>
 <style>
 :root{
   --bg:#0E0B16;--surface:#17121F;--surface2:#211a2c;--line:rgba(255,255,255,.1);--line2:rgba(255,255,255,.22);
@@ -223,12 +224,12 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
 
 <script>
 (() => {
-  const RELAY = 'https://ntfy.sh/';
+  // relay: public MQTT brokers over secure websockets; payloads are AES-GCM encrypted with a key only the QR link carries
+  const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
   const room = (new URLSearchParams(location.search).get('r') || '').replace(/[^a-z0-9]/gi, '');
   const $ = (id) => document.getElementById(id);
   if (!room) { $('noroom').classList.remove('hidden'); $('qrBtn').classList.add('hidden'); return; }
   $('app').classList.remove('hidden');
-  const base = 'kq' + room;
   const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
                   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
@@ -238,7 +239,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   let machineNames = [];
   let state = null, lastStateAt = 0, rid = null;
   const added = new Set();
-  const diag = { room, relayOk: null, stateStream: 'closed', resStream: 'closed', lastSend: '', lastError: '' };
+  const diag = { room, relayOk: null, broker: '', machine: null, lastSend: '', lastError: '' };
 
   // ---------- who's singing (required before adding)
   function allNames() {
@@ -315,57 +316,76 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   addEventListener('scroll', () => $('top').classList.toggle('scrolled', scrollY > 4), { passive: true });
 
   // ---------- relay
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let cryptoKey = null, T = null, client = null, brokerIx = 0;
+  async function setupCrypto() {
+    const h = async (t) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t)));
+    cryptoKey = await crypto.subtle.importKey('raw', await h('kq-key:' + room), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    const tid = [...(await h('kq-topic:' + room)).slice(0, 10)].map(b => b.toString(16).padStart(2, '0')).join('');
+    T = { c: 'kq/' + tid + '/c', s: 'kq/' + tid + '/s', r: 'kq/' + tid + '/r', p: 'kq/' + tid + '/p' };
+  }
+  async function seal(obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, enc.encode(JSON.stringify(obj))));
+    const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out;
+  }
+  async function unseal(buf) {
+    const b = new Uint8Array(buf);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, cryptoKey, b.slice(12));
+    return JSON.parse(dec.decode(pt));
+  }
   async function send(cmd) {
+    if (!client || !client.connected) { toast('Still connecting… try again in a second'); connect(); return false; }
     try {
-      const r = await fetch(RELAY + base + 'c', { method: 'POST', body: JSON.stringify(cmd) });
-      diag.lastSend = new Date().toLocaleTimeString() + ' ' + cmd.t + ' → HTTP ' + r.status;
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      client.publish(T.c, await seal(cmd), { qos: 0 });
+      diag.lastSend = new Date().toLocaleTimeString() + ' ' + cmd.t;
       return true;
-    } catch (e) { diag.lastError = 'send: ' + e.message; toast(String(e.message).includes('429') ? 'Too many taps, wait a few seconds' : 'Couldn’t reach the relay. Check your internet.'); renderStatus(); return false; }
+    } catch (e) { diag.lastError = 'send: ' + e.message; toast('Couldn’t send. Check your internet.'); renderStatus(); return false; }
   }
 
-  let esState = null, esRes = null, retryT = null;
-  function connect() {
+  let retryT = null, failCount = 0;
+  async function connect() {
     clearTimeout(retryT);
-    if (esState) esState.close();
-    if (esRes) esRes.close();
-    // one stream: replays the machine's latest queue, then stays open for live updates
-    esState = new EventSource(RELAY + base + 's/sse?since=latest');
-    esState.onopen = () => { diag.relayOk = true; diag.stateStream = 'open'; renderStatus(); send({ t: 'sync' }); };
-    esState.onerror = () => {
-      diag.stateStream = 'reconnecting';
-      if (esState.readyState === EventSource.CLOSED) { diag.relayOk = false; probe(); retryT = setTimeout(connect, 15000); }
-      renderStatus();
+    if (!window.mqtt) { diag.relayOk = false; diag.lastError = 'relay script didn’t load'; renderStatus(); retryT = setTimeout(() => location.reload(), 8000); return; }
+    if (!crypto || !crypto.subtle) { diag.relayOk = false; diag.lastError = 'this browser blocks secure crypto (open the https link)'; renderStatus(); return; }
+    if (!cryptoKey) await setupCrypto();
+    if (client) { try { client.end(true); } catch (e) {} }
+    const url = BROKERS[brokerIx % BROKERS.length];
+    diag.broker = url.split('/')[2];
+    const c = client = mqtt.connect(url, { clientId: 'kqp' + Math.random().toString(36).slice(2, 10), clean: true, keepalive: 30, connectTimeout: 8000, reconnectPeriod: 3000 });
+    c.on('connect', () => {
+      if (c !== client) return;
+      failCount = 0; diag.relayOk = true; diag.lastError = '';
+      c.subscribe([T.s, T.r, T.p], { qos: 0 });
+      send({ t: 'sync' }); renderStatus();
+    });
+    c.on('message', async (topic, payload) => {
+      if (c !== client) return;
+      if (topic === T.p) { diag.machine = String(payload) === '1'; if (diag.machine) lastStateAt = lastStateAt || Date.now(); renderStatus(); return; }
+      let m; try { m = await unseal(payload); } catch (e) { return; }
+      if (topic === T.s) applyState(m); else if (topic === T.r) onResult(m);
+    });
+    const fail = (why) => {
+      if (c !== client) return;
+      diag.relayOk = false; diag.lastError = why + ' (' + diag.broker + ')'; renderStatus();
+      if (++failCount >= 2) { failCount = 0; brokerIx++; retryT = setTimeout(connect, 1500); }
     };
-    esState.onmessage = (m) => { try { const ev = JSON.parse(m.data); if (ev.event === 'message') applyState(JSON.parse(ev.message)); } catch (e) {} };
-    esRes = new EventSource(RELAY + base + 'r/sse');
-    esRes.onopen = () => { diag.resStream = 'open'; renderStatus(); };
-    esRes.onerror = () => { diag.resStream = esRes.readyState === EventSource.CLOSED ? 'closed' : 'reconnecting'; renderStatus(); };
-    esRes.onmessage = (m) => {
-      try {
-        const ev = JSON.parse(m.data); if (ev.event !== 'message') return;
-        const res = JSON.parse(ev.message);
-        if (res.rid !== rid) return;
-        clearTimeout(searchTimer);
-        if (res.error) { disc.loading = false; $('results').innerHTML = `<p class="muted">${esc(res.error)}</p>`; return; }
-        if (res.kind) {
-          if (disc.rid !== res.rid) return;
-          disc.items = res.items || []; disc.loading = false; disc.page = 0;
-          if (res.artist) { disc.artist = res.artist; disc.title = 'More by ' + res.artist; }
-          mode = 'discover';
-        } else { mode = 'search'; searchItems = res.items || []; }
-        renderResults();
-      } catch (e) {}
-    };
+    c.on('error', (e) => fail(e && e.message ? e.message : 'error'));
+    c.on('offline', () => fail('offline'));
   }
-  // why did the stream fail? (shown under "Trouble connecting?")
-  function probe() {
-    fetch(RELAY + base + 's/json?poll=1&since=latest').then(r => {
-      diag.lastError = 'relay answered HTTP ' + r.status + (r.status === 429 ? ' (too many requests from this network, retrying)' : '');
-      if (r.ok) diag.relayOk = true;
-      renderStatus();
-    }).catch(e => { diag.lastError = 'relay unreachable: ' + e.message; renderStatus(); });
+  function onResult(res) {
+    if (res.rid !== rid) return;
+    clearTimeout(searchTimer);
+    if (res.error) { disc.loading = false; $('results').innerHTML = `<p class="muted">${esc(res.error)}</p>`; return; }
+    if (res.kind) {
+      if (disc.rid !== res.rid) return;
+      disc.items = res.items || []; disc.loading = false; disc.page = 0;
+      if (res.artist) { disc.artist = res.artist; disc.title = 'More by ' + res.artist; }
+      mode = 'discover';
+    } else { mode = 'search'; searchItems = res.items || []; }
+    renderResults();
   }
+  addEventListener('visibilitychange', () => { if (!document.hidden && (!client || !client.connected)) connect(); });
   $('retry').addEventListener('click', () => { connect(); toast('Reconnecting…'); });
 
   let firstDiscover = false;
@@ -573,7 +593,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   // ---------- status + diagnostics
   function renderStatus() {
     const age = lastStateAt ? Math.round((Date.now() - lastStateAt) / 1000) : null;
-    const online = age !== null && age < 300;
+    const online = diag.relayOk && (diag.machine === true || (age !== null && age < 300));
     $('dot').className = 'dot ' + (online ? 'on' : (diag.relayOk === false ? 'off' : ''));
     $('liveTxt').textContent = online ? 'Live' : diag.relayOk === false ? 'Offline' : lastStateAt ? 'Machine asleep?' : 'Connecting…';
     $('statusTxt').textContent = diag.relayOk === false ? 'Can’t reach the relay right now. Retrying on its own; tap “Trouble connecting?” for details.'
@@ -581,8 +601,8 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
       : online ? 'Connected to the machine · updated ' + (age < 5 ? 'just now' : ago(age))
       : 'Machine last seen ' + ago(age) + '. Is it on and connected?';
     $('diagTxt').textContent =
-      'Room: ' + room + '\nRelay reachable: ' + (diag.relayOk === null ? 'checking' : diag.relayOk) +
-      '\nQueue stream: ' + diag.stateStream + '\nResults stream: ' + diag.resStream +
+      'Room: ' + room + '\nRelay: ' + (diag.broker || '—') + ' · ' + (diag.relayOk === null ? 'checking' : diag.relayOk ? 'connected' : 'not connected') +
+      '\nMachine online: ' + (diag.machine === null ? 'unknown' : diag.machine ? 'yes' : 'no (app closed or machine offline)') +
       '\nMachine last update: ' + (lastStateAt ? new Date(lastStateAt).toLocaleTimeString() : 'never') +
       '\nLast send: ' + (diag.lastSend || '—') + '\nLast error: ' + (diag.lastError || '—') +
       '\n\nIf the machine never updates: open the Karaoke app, tap the phone button, and check its status line.';
