@@ -391,6 +391,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   let firstDiscover = false;
   function applyState(s) {
     if (!s || !s.at) return;
+    if (s.dbg) diag.machineDbg = s.dbg;
     if (state && s.at < state.at) return;
     const prevKeys = state && state.q ? state.q.map(x => x.k).join() : null;
     state = s; lastStateAt = s.at;
@@ -603,6 +604,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     $('diagTxt').textContent =
       'Room: ' + room + '\nRelay: ' + (diag.broker || '—') + ' · ' + (diag.relayOk === null ? 'checking' : diag.relayOk ? 'connected' : 'not connected') +
       '\nMachine online: ' + (diag.machine === null ? 'unknown' : diag.machine ? 'yes' : 'no (app closed or machine offline)') +
+      '\nMachine link: ' + (diag.machineDbg || '—') +
       '\nMachine last update: ' + (lastStateAt ? new Date(lastStateAt).toLocaleTimeString() : 'never') +
       '\nLast send: ' + (diag.lastSend || '—') + '\nLast error: ' + (diag.lastError || '—') +
       '\n\nIf the machine never updates: open the Karaoke app, tap the phone button, and check its status line.';
