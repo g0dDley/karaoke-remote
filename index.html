@@ -18,7 +18,10 @@ button:active{transform:scale(.94);transition-duration:.08s}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button:disabled{opacity:.4}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
-.now{display:flex;flex-direction:column;gap:2px}
+.now{display:flex;align-items:center;gap:14px}
+.nowtxt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.art{width:84px;height:84px;border-radius:12px;object-fit:cover;flex:none;background:rgba(255,255,255,.08);box-shadow:0 6px 18px rgba(0,0,0,.45);animation:fade .3s ease-out}
+@keyframes fade{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
 .now .who{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--pink)}
 .now .ti{font-size:18px;font-weight:600}
 .field{display:flex;flex-direction:column;gap:6px}
@@ -62,6 +65,12 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
 #pickName.pulse{animation:nudge 2.8s ease-in-out infinite}
 @keyframes nudge{0%,100%{filter:brightness(.88);box-shadow:0 0 0 0 rgba(248,120,42,0);border-color:rgba(255,255,255,.3)}50%{filter:brightness(1.06);box-shadow:0 0 0 7px rgba(248,120,42,.3);border-color:rgba(255,255,255,.95)}}
 .tabs{display:flex;gap:8px;align-items:center;margin:8px 0 4px}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding:2px}
+.chips::-webkit-scrollbar{display:none}
+.chips .tab{max-width:none;flex:none}
+.plain{background:none;text-align:left;padding:0;flex:1;min-width:0}
+.steer{display:flex;gap:8px;padding:0 0 10px 82px}
+.chip{height:38px;padding:0 14px;border-radius:19px;background:rgba(255,255,255,.12);font-size:14px}
 .tab{height:40px;padding:0 14px;border-radius:20px;background:transparent;border:1px solid rgba(255,255,255,.25);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
 .tab.on{background:var(--accent);border-color:var(--accent);font-weight:600}
 .tabs .ib{margin-left:auto}
@@ -82,8 +91,11 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
 
   <div id="app" class="hidden" style="display:flex;flex-direction:column;gap:18px">
     <section class="card now" aria-live="polite">
-      <span class="who" id="nowWho">Now singing</span>
-      <span class="ti" id="nowTi">Nothing playing yet</span>
+      <img id="nowArt" class="art hidden" alt="">
+      <div class="nowtxt">
+        <span class="who" id="nowWho">Now singing</span>
+        <span class="ti" id="nowTi">Nothing playing yet</span>
+      </div>
     </section>
 
     <section class="card" style="display:flex;flex-direction:column;gap:14px">
@@ -201,11 +213,12 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
         const res = JSON.parse(ev.message);
         if (res.rid !== rid) return;
         clearTimeout(searchTimer);
-        if (res.error) { sug.loading = false; $('results').innerHTML = `<p class="muted">${esc(res.error)}</p>`; return; }
-        if (res.like || res.queue) {
-          if (res.like) sug.like = res.like;
-          if (res.queue) sug.queue = res.queue;
-          sug.loading = false; sug.page = 0; mode = 'suggest';
+        if (res.error) { disc.loading = false; $('results').innerHTML = `<p class="muted">${esc(res.error)}</p>`; return; }
+        if (res.kind) {
+          if (disc.rid !== res.rid) return;
+          disc.items = res.items || []; disc.loading = false; disc.page = 0;
+          if (res.artist) { disc.artist = res.artist; disc.title = 'More by ' + res.artist; }
+          mode = 'discover';
         } else {
           mode = 'search'; searchItems = res.items || [];
         }
@@ -226,13 +239,41 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     }
     $('nowWho').textContent = s.now ? 'Now singing · ' + (s.now.s || 'Autoplay') : 'Now singing';
     $('nowTi').textContent = s.now ? s.now.ti : 'Nothing playing yet';
+    showArt(s.now);
     renderQueue(); renderStatus();
+    if (mode === 'none' && !firstDiscover) { firstDiscover = true; discover('queue'); }
+  }
+  let firstDiscover = false;
+
+  // album art for the song being sung: Apple's catalogue when it knows the song, else the video's own thumbnail
+  const artCache = {};
+  let artFor = null;
+  async function showArt(now) {
+    const img = $('nowArt');
+    if (!now) { artFor = null; img.classList.add('hidden'); return; }
+    if (artFor === now.v) return;
+    artFor = now.v;
+    let url = artCache[now.v];
+    if (!url) {
+      url = 'https://i.ytimg.com/vi/' + encodeURIComponent(now.v) + '/hqdefault.jpg';
+      try {
+        const term = now.ti.replace(/[()\[\]|]/g, ' ').replace(/\b(karaoke|version|lyrics|instrumental|piano|lower|higher|key)\b/gi, ' ').trim();
+        const r = await fetch('https://itunes.apple.com/search?entity=song&limit=1&term=' + encodeURIComponent(term));
+        const j = await r.json();
+        if (j.results && j.results[0] && j.results[0].artworkUrl100) url = j.results[0].artworkUrl100.replace('100x100bb', '600x600bb');
+      } catch (e) {}
+      artCache[now.v] = url;
+    }
+    if (artFor !== now.v) return;
+    img.src = url;
+    img.classList.remove('hidden');
   }
 
-  // ---------- search + suggestions
-  let searchTimer = null, mode = 'none', searchItems = [];
+  // ---------- search + discover
+  let searchTimer = null, mode = 'none', searchItems = [], lastPicked = null, openRow = null;
   const PAGE = 6;
-  const sug = { like: [], queue: [], seed: null, tab: 'like', page: 0, loading: false, shown: new Set() };
+  const VIBES = ['Party', 'Ballads', 'Throwbacks', 'Pop', 'R&B', 'Rock', 'Hip-hop', 'Country', 'Duets', 'Divas', 'Musicals', 'OPM', 'Latin'];
+  let disc = { kind: 'queue', title: 'Like the queue', items: [], page: 0, attempt: 0, loading: false, shown: new Set() };
 
   $('searchForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -247,31 +288,45 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     }
   });
 
-  function askSuggestions(which, seedV, shuffle) {
+  function titleFor(kind, seed, vibe) {
+    return kind === 'like' ? 'Like ' + (seed ? seed.ti : 'that') : kind === 'vibe' ? vibe : kind === 'artist' ? 'More by this artist' : 'Like the queue';
+  }
+
+  function discover(kind, seed, vibe) {
+    disc = { kind, seed, vibe, title: titleFor(kind, seed, vibe), items: [], page: 0, attempt: 0, loading: false, shown: new Set() };
+    openRow = null; mode = 'discover';
+    fetchDiscover(seed ? seed.v : '');
+  }
+
+  function fetchDiscover(seedV) {
     rid = Math.random().toString(36).slice(2, 10);
-    sug.loading = true; renderResults();
-    send({ t: 'suggest', v: seedV, ti: sug.seed.ti, rid, which, shuffle: !!shuffle, x: [...sug.shown].slice(-60) });
+    disc.rid = rid; disc.loading = true; renderResults();
+    send({ t: 'browse', kind: disc.kind, v: seedV || '', ti: disc.seed ? disc.seed.ti : '', vibe: disc.vibe || '',
+           artist: disc.artist || '', a: disc.attempt, x: [...disc.shown].slice(-80), rid });
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { if (sug.loading) { sug.loading = false; renderResults(); } }, 25000);
+    searchTimer = setTimeout(() => { if (disc.loading) { disc.loading = false; renderResults(); } }, 30000);
   }
 
-  function refreshSuggestions() {
-    if (sug.loading) return;
-    const list = sug[sug.tab];
-    if ((sug.page + 1) * PAGE < list.length) { sug.page++; renderResults(); return; }
-    // all shown: dig one step further for fresh ones
-    if (sug.tab === 'like') {
-      const from = list.length ? list[Math.floor(Math.random() * list.length)].v : sug.seed.v;
-      askSuggestions('like', from, false);
-    } else askSuggestions('queue', sug.seed.v, true);
+  function refreshDiscover() {
+    if (disc.loading) return;
+    if ((disc.page + 1) * PAGE < disc.items.length) { disc.page++; openRow = null; renderResults(); return; }
+    disc.attempt++;
+    let seedV = disc.seed ? disc.seed.v : '';
+    if (disc.kind === 'like' && disc.items.length) seedV = disc.items[Math.floor(Math.random() * disc.items.length)].v;
+    fetchDiscover(seedV);
   }
 
-  function row(it) {
+  function row(it, steer) {
     const key = (singer || '') + '|' + it.v;
     const isAdded = singer && added.has(key);
+    const wrap = document.createElement('div');
     const r = document.createElement('div'); r.className = 'item';
-    r.innerHTML = `<img alt="" loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(it.v)}/mqdefault.jpg">
-      <div class="txt"><div class="t1">${esc(it.ti)}</div><div class="t2">${esc(it.u || '')} · ${fmt(it.d)}</div></div>`;
+    r.innerHTML = `<img alt="" loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(it.v)}/mqdefault.jpg">`;
+    const txt = document.createElement('button'); txt.type = 'button'; txt.className = 'txt plain';
+    txt.innerHTML = `<div class="t1">${esc(it.ti)}</div><div class="t2">${esc(it.u || '')} · ${fmt(it.d)}</div>`;
+    txt.setAttribute('aria-expanded', openRow === it.v);
+    txt.onclick = () => { openRow = openRow === it.v ? null : it.v; renderResults(); };
+    r.appendChild(txt);
     if (!isAdded) {
       const nxt = document.createElement('button'); nxt.className = 'ib'; nxt.type = 'button';
       nxt.setAttribute('aria-label', 'Play ' + it.ti + ' next'); nxt.innerHTML = ICON.next;
@@ -283,7 +338,16 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     b.disabled = !singer && !isAdded;
     b.onclick = () => { if (!isAdded) add(it, 'end'); };
     r.appendChild(b);
-    return r;
+    wrap.appendChild(r);
+    if (openRow === it.v) {
+      const strip = document.createElement('div'); strip.className = 'steer';
+      const m = document.createElement('button'); m.type = 'button'; m.className = 'chip'; m.textContent = 'More like this';
+      m.onclick = () => discover('like', it);
+      const a = document.createElement('button'); a.type = 'button'; a.className = 'chip'; a.textContent = 'More by this artist';
+      a.onclick = () => discover('artist', it);
+      strip.append(m, a); wrap.appendChild(strip);
+    }
+    return wrap;
   }
 
   function renderResults() {
@@ -294,26 +358,35 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     if (mode === 'search') {
       if (!searchItems.length) { box.insertAdjacentHTML('beforeend', '<p class="muted">No karaoke versions found. Try adding the artist.</p>'); return; }
       searchItems.forEach(it => box.appendChild(row(it)));
+      box.insertAdjacentHTML('beforeend', '<p class="muted">Tap a song for more like it or more by that artist.</p>');
       return;
     }
-    // suggestions: two tabs and a refresh
+    // discover: chips (queue, last song, vibes) + refresh
     const bar = document.createElement('div'); bar.className = 'tabs';
-    const tabs = [['like', 'Like last song'], ['queue', 'Like the queue']];
-    for (const [id, label] of tabs) {
-      const t = document.createElement('button'); t.type = 'button'; t.className = 'tab' + (sug.tab === id ? ' on' : '');
-      t.textContent = label; t.setAttribute('aria-pressed', sug.tab === id);
-      t.onclick = () => { if (sug.tab !== id) { sug.tab = id; sug.page = 0; renderResults(); } };
-      bar.appendChild(t);
+    const chips = document.createElement('div'); chips.className = 'chips';
+    const list = [];
+    if (disc.kind === 'like' && (!lastPicked || disc.seed !== lastPicked) || disc.kind === 'artist') list.push([disc.title, disc.kind, null, true]);
+    list.push(['Like the queue', 'queue', null, disc.kind === 'queue']);
+    if (lastPicked) list.push(['Like last song', 'like', null, disc.kind === 'like' && disc.seed === lastPicked]);
+    VIBES.forEach(v => list.push([v, 'vibe', v, disc.kind === 'vibe' && disc.vibe === v]));
+    for (const [label, kind, vibe, on] of list) {
+      const t = document.createElement('button'); t.type = 'button'; t.className = 'tab' + (on ? ' on' : '');
+      t.textContent = label; t.setAttribute('aria-pressed', on);
+      t.onclick = () => { if (on) return; kind === 'like' ? discover('like', lastPicked) : discover(kind, null, vibe); };
+      chips.appendChild(t);
     }
-    const rf = document.createElement('button'); rf.type = 'button'; rf.className = 'ib' + (sug.loading ? ' spin' : '');
-    rf.setAttribute('aria-label', 'More suggestions'); rf.innerHTML = ICON.refresh; rf.disabled = sug.loading;
-    rf.onclick = refreshSuggestions;
+    bar.appendChild(chips);
+    const rf = document.createElement('button'); rf.type = 'button'; rf.className = 'ib' + (disc.loading ? ' spin' : '');
+    rf.setAttribute('aria-label', 'More suggestions'); rf.innerHTML = ICON.refresh; rf.disabled = disc.loading;
+    rf.onclick = refreshDiscover;
     bar.appendChild(rf);
     box.appendChild(bar);
-    const list = sug[sug.tab].slice(sug.page * PAGE, sug.page * PAGE + PAGE);
-    if (sug.loading) { box.insertAdjacentHTML('beforeend', '<p class="muted">Finding songs…</p>'); return; }
-    if (!list.length) { box.insertAdjacentHTML('beforeend', '<p class="muted">Nothing new here. Tap refresh, or search above.</p>'); return; }
-    list.forEach(it => { sug.shown.add(it.v); box.appendChild(row(it)); });
+    box.insertAdjacentHTML('beforeend', `<div class="sec">${esc(disc.title)}</div>`);
+    const items = disc.items.slice(disc.page * PAGE, disc.page * PAGE + PAGE);
+    if (disc.loading) { box.insertAdjacentHTML('beforeend', '<p class="muted">Finding songs…</p>'); return; }
+    if (!items.length) { box.insertAdjacentHTML('beforeend', '<p class="muted">Nothing new here. Tap refresh, pick a vibe, or search above.</p>'); return; }
+    items.forEach(it => { disc.shown.add(it.v); box.appendChild(row(it)); });
+    box.insertAdjacentHTML('beforeend', '<p class="muted">Tap a song for more like it or more by that artist.</p>');
   }
 
   async function add(it, pos) {
@@ -321,11 +394,9 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     if (await send({ t: 'add', s: singer, v: it.v, ti: it.ti, u: it.u, d: it.d, pos })) {
       added.add(singer + '|' + it.v);
       toast(pos === 'top' ? 'Playing next for ' + singer : 'Added for ' + singer);
-      // swap the results for songs like the one just picked (tab 1) and like the rest of the queue (tab 2)
       $('q').value = '';
-      mode = 'suggest';
-      sug.seed = { v: it.v, ti: it.ti }; sug.tab = 'like'; sug.page = 0; sug.like = []; sug.queue = []; sug.shown = new Set();
-      askSuggestions('both', it.v, false);
+      lastPicked = { v: it.v, ti: it.ti };
+      discover('like', lastPicked);
     }
   }
 
