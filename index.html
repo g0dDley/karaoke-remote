@@ -276,10 +276,15 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   const diag = { room, relayOk: null, broker: '', machine: null, lastSend: '', lastError: '' };
 
   // ---------- who's singing (required before adding)
+  // one shared list: the machine's. Names this phone saved before are handed to the machine once, then forgotten here.
   function allNames() {
     const all = [...machineNames];
-    for (const n of names) if (!all.some(m => m.toLowerCase() === n.toLowerCase())) all.push(n);
+    if (singer && !all.includes(singer)) all.push(singer);
     return all;
+  }
+  function handOverOldNames() {
+    if (!names.length) return;
+    send({ t: 'names', list: names.slice(0, 40) }).then(ok => { if (ok) { names = []; store.set('kq-names', []); } });
   }
   let ddOpen = true, editing = null;
   function nameButtons(box) {
@@ -316,8 +321,6 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   function renameName(from, to) {
     to = (to || '').trim().slice(0, 24);
     if (!to || to === from) { renderNames(); return; }
-    names = names.includes(to) ? names.filter(x => x !== from) : names.map(x => x === from ? to : x);
-    store.set('kq-names', names);
     if (machineNames.includes(from)) { machineNames = machineNames.includes(to) ? machineNames.filter(x => x !== from) : machineNames.map(x => x === from ? to : x); send({ t: 'rename', from, to }); }
     if (singer === from) singer = to;
     renderNames();
@@ -336,7 +339,6 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   function setSinger(n) {
     n = (n || '').trim().slice(0, 24);
     if (!n) return;
-    if (!names.includes(n)) { names.push(n); store.set('kq-names', names); }
     singer = n; buzz(12);
     if (!machineNames.includes(n)) { machineNames = machineNames.concat([n]); send({ t: 'name', n }); }
     closeSheet('whoScrim');
@@ -440,7 +442,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
       if (c !== client) return;
       failCount = 0; diag.relayOk = true; diag.lastError = '';
       c.subscribe([T.s, T.r, T.p], { qos: 0 });
-      send({ t: 'sync' }); renderStatus();
+      send({ t: 'sync' }); handOverOldNames(); renderStatus();
     });
     c.on('message', async (topic, payload) => {
       if (c !== client) return;
