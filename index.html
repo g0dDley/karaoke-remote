@@ -32,6 +32,14 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim);text-transform:upper
 .top.scrolled{border-bottom-color:var(--line)}
 .top .brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
 .top .live{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim);margin-right:auto}
+/* name pinned in the header once the name box scrolls away */
+.pin{display:none;flex:1;min-width:0;height:36px;padding:0 14px;border-radius:18px;align-items:center;gap:8px;font-size:14px;background:#000;border:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.pin b{overflow:hidden;text-overflow:ellipsis}
+.pin.need{background:linear-gradient(45deg,#E8352A,#F89A2C);border-color:rgba(255,255,255,.5);font-weight:600;animation:nudge 2.8s ease-in-out infinite}
+.top.pinned .pin{display:flex;animation:pinIn .3s var(--spring)}
+.top.pinned .brand,.top.pinned #liveTxt{display:none}
+.top.pinned .live{margin-right:0}
+@keyframes pinIn{from{opacity:0;transform:translateY(-6px) scale(.96)}to{opacity:1;transform:none}}
 .dot{width:8px;height:8px;border-radius:4px;background:#777;flex:none}
 .dot.on{background:var(--ok);box-shadow:0 0 0 0 rgba(127,214,155,.6);animation:live 2.4s infinite}
 .dot.off{background:var(--pink)}
@@ -52,8 +60,17 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim);text-transform:upper
 @keyframes nudge{0%,100%{filter:brightness(.9);box-shadow:0 0 0 0 rgba(248,120,42,0)}50%{filter:brightness(1.06);box-shadow:0 0 0 8px rgba(248,120,42,.28)}}
 .namebox .q{font-weight:700;font-size:16px}
 .names{display:flex;flex-wrap:wrap;gap:8px}
-.name{height:42px;padding:0 16px;border-radius:21px;background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.5);font-size:15px;font-weight:500}
-.name:hover{background:rgba(0,0,0,.36)}
+/* name dropdown */
+.ddbtn{height:50px;border-radius:14px;padding:0 14px;display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.55);font-weight:600;text-align:left}
+.ddbtn span{flex:1}
+.ddbtn svg{width:18px;height:18px;transition:transform .25s var(--spring)}
+.ddbtn[aria-expanded="true"] svg{transform:rotate(180deg)}
+.dd{display:flex;flex-direction:column;max-height:min(46vh,340px);overflow-y:auto;border-radius:14px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.3);overscroll-behavior:contain;animation:ddIn .22s var(--out)}
+@keyframes ddIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.dd button{min-height:48px;padding:0 16px;text-align:left;font-size:16px;font-weight:500;border-bottom:1px solid rgba(255,255,255,.14);display:flex;align-items:center;justify-content:space-between}
+.dd button:last-child{border-bottom:0}
+.dd button:hover,.dd button:active{background:rgba(0,0,0,.25)}
+.dd button::after{content:'›';opacity:.6;font-size:20px}
 .newrow{display:flex;gap:8px}
 .namebox input{background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.5)}
 .namebox input::placeholder{color:rgba(255,255,255,.85)}
@@ -73,7 +90,18 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim);text-transform:upper
 
 /* discover */
 .bar{display:flex;align-items:center;gap:8px}
-.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding:3px 2px;scroll-snap-type:x proximity;mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:3px 2px;scroll-snap-type:x proximity}
+/* side-scroll hint: edge arrows + a thin position bar */
+.hs{position:relative;flex:1;min-width:0;padding-bottom:9px}
+.hs .arr{position:absolute;top:3px;height:38px;width:44px;display:flex;align-items:center;opacity:0;pointer-events:none;transition:opacity .18s}
+.hs .arr.show{opacity:1;pointer-events:auto}
+.hs .arr.l{left:0;justify-content:flex-start;background:linear-gradient(90deg,var(--bg) 45%,transparent)}
+.hs .arr.r{right:0;justify-content:flex-end;background:linear-gradient(270deg,var(--bg) 45%,transparent)}
+.hs .arr span{width:30px;height:30px;border-radius:15px;background:#fff;color:#111;display:flex;align-items:center;justify-content:center}
+.hs .arr svg{width:16px;height:16px}
+.hs .track{position:absolute;left:2px;right:2px;bottom:0;height:3px;border-radius:2px;background:rgba(255,255,255,.12);opacity:0;transition:opacity .18s}
+.hs .track.show{opacity:1}
+.hs .track i{position:absolute;top:0;bottom:0;left:0;border-radius:2px;background:rgba(255,255,255,.7)}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;height:38px;padding:0 15px;border-radius:19px;border:1px solid var(--line2);font-size:14px;white-space:nowrap;scroll-snap-align:start}
 .chip.on{background:#fff;color:#111;border-color:#fff;font-weight:600}
@@ -137,6 +165,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   <header class="top" id="top">
     <span class="brand">Karaoke</span>
     <span class="live"><span class="dot" id="dot"></span><span id="liveTxt">Connecting…</span></span>
+    <button class="pin" id="pin" type="button" aria-label="Who's singing"></button>
     <button class="icon" id="qrBtn" type="button" aria-label="Show QR code to invite someone">
       <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" stroke-linecap="round"/></svg>
     </button>
@@ -158,7 +187,8 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     <section id="nameSec">
       <div id="pickName" class="namebox">
         <div class="q">Who’s singing? Pick or add your name to start</div>
-        <div class="names" id="names"></div>
+        <button class="ddbtn" id="ddBtn" type="button" aria-expanded="true" aria-controls="names"><span id="ddTxt">Choose your name</span><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="dd" id="names" role="listbox" aria-label="Singers"></div>
         <div class="newrow">
           <input id="newName" placeholder="+ New singer" autocomplete="nickname" aria-label="New singer name" maxlength="24" enterkeyhint="done">
           <button class="btn dark" id="addName" type="button">Add</button>
@@ -198,7 +228,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
   <div class="sheet who" role="dialog" aria-modal="true" aria-labelledby="whoTitle">
     <h3 id="whoTitle">WHO ARE YOU?</h3>
     <p class="sub">Put your name in, goddammit.</p>
-    <div class="names" id="whoNames"></div>
+    <div class="dd" id="whoNames" role="listbox" aria-label="Singers"></div>
     <div class="newrow">
       <input id="whoNew" placeholder="+ New singer" autocomplete="nickname" aria-label="New singer name" maxlength="24" enterkeyhint="done">
       <button class="btn dark" id="whoAdd" type="button">Add</button>
@@ -247,20 +277,30 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     for (const n of names) if (!all.some(m => m.toLowerCase() === n.toLowerCase())) all.push(n);
     return all;
   }
+  let ddOpen = true;
   function nameButtons(box) {
     box.innerHTML = '';
-    for (const n of allNames()) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'name'; b.textContent = n;
-      b.onclick = () => setSinger(n);
+    const all = allNames();
+    for (const n of all) {
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'option'); b.textContent = n;
+      b.onclick = () => { ddOpen = true; setSinger(n); };
       box.appendChild(b);
     }
+    box.classList.toggle('hidden', !all.length || (box.id === 'names' && !ddOpen));
+    if (box.id === 'names') {
+      $('ddBtn').classList.toggle('hidden', !all.length);
+      $('ddBtn').setAttribute('aria-expanded', String(ddOpen));
+      $('ddTxt').textContent = 'Choose your name · ' + all.length + (all.length === 1 ? ' singer' : ' singers');
+    }
   }
+  $('ddBtn').addEventListener('click', () => { buzz(6); ddOpen = !ddOpen; nameButtons($('names')); });
   function renderNames() {
     nameButtons($('names'));
     nameButtons($('whoNames'));
     $('pickName').classList.toggle('hidden', !!singer);
     $('singingAs').classList.toggle('hidden', !singer);
     $('singName').textContent = singer || '';
+    renderPin();
     renderResults();
   }
   function setSinger(n) {
@@ -287,6 +327,18 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     if (!hidden) { whoSnoozed = false; return; }
     if (!singer && !whoSnoozed && !$('whoScrim').classList.contains('open')) openWho();
   }, { passive: true });
+  // header pin: once the name box has scrolled off, the name rides along at the top, smaller
+  function renderPin() {
+    const p = $('pin');
+    p.classList.toggle('need', !singer);
+    p.innerHTML = singer ? 'Singing: <b>' + esc(singer) + '</b>' : 'Who’s singing? Pick your name';
+  }
+  function updatePin() {
+    const r = $('nameSec').getBoundingClientRect();
+    $('top').classList.toggle('pinned', r.bottom < 64);
+  }
+  addEventListener('scroll', updatePin, { passive: true });
+  $('pin').addEventListener('click', () => { buzz(6); window.scrollTo({ top: 0, behavior: 'smooth' }); });
   function openWho() { nameButtons($('whoNames')); openSheet('whoScrim'); buzz([10, 40, 10]); }
   $('whoLater').addEventListener('click', () => { whoSnoozed = true; closeSheet('whoScrim'); });
 
@@ -505,6 +557,32 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     return frag;
   }
 
+  // wraps a side-scrolling row with arrows at the edges and a position bar underneath
+  const hsPos = {};
+  function hscroll(inner, key) {
+    const w = document.createElement('div'); w.className = 'hs';
+    const chev = (d) => `<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
+    const l = document.createElement('button'); l.type = 'button'; l.className = 'arr l'; l.tabIndex = -1; l.setAttribute('aria-label', 'Scroll left'); l.innerHTML = chev('M15 6l-6 6 6 6');
+    const r = document.createElement('button'); r.type = 'button'; r.className = 'arr r'; r.tabIndex = -1; r.setAttribute('aria-label', 'Scroll right'); r.innerHTML = chev('M9 6l6 6-6 6');
+    const tr = document.createElement('div'); tr.className = 'track'; const th = document.createElement('i'); tr.appendChild(th);
+    w.append(inner, l, r, tr);
+    const upd = () => {
+      const max = inner.scrollWidth - inner.clientWidth, x = inner.scrollLeft;
+      const over = max > 2;
+      l.classList.toggle('show', over && x > 2);
+      r.classList.toggle('show', over && x < max - 2);
+      tr.classList.toggle('show', over);
+      if (over) { const f = inner.clientWidth / inner.scrollWidth; th.style.width = (f * 100) + '%'; th.style.transform = `translateX(${(x / max) * (1 / f - 1) * 100}%)`; }
+      if (key) hsPos[key] = x;
+    };
+    const by = (d) => { buzz(6); inner.scrollBy({ left: d * inner.clientWidth * 0.7, behavior: 'smooth' }); };
+    l.onclick = () => by(-1); r.onclick = () => by(1);
+    inner.addEventListener('scroll', upd, { passive: true });
+    addEventListener('resize', upd);
+    requestAnimationFrame(() => { if (key && hsPos[key]) inner.scrollLeft = hsPos[key]; upd(); });
+    return w;
+  }
+
   function renderResults() {
     const box = $('results');
     if (mode === 'none') return;
@@ -531,7 +609,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
       t.onclick = () => { if (on) return; buzz(6); kind === 'like' ? discover('like', lastPicked) : discover(kind, null, vibe); };
       chips.appendChild(t);
     }
-    bar.appendChild(chips);
+    bar.appendChild(hscroll(chips, 'chips'));
     const rf = document.createElement('button'); rf.type = 'button'; rf.className = 'mini' + (disc.loading ? ' spin' : '');
     rf.setAttribute('aria-label', 'More suggestions'); rf.innerHTML = ICON.refresh; rf.disabled = disc.loading;
     rf.onclick = () => { buzz(6); refreshDiscover(); };
