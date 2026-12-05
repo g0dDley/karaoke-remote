@@ -321,24 +321,26 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
       diag.lastSend = new Date().toLocaleTimeString() + ' ' + cmd.t + ' → HTTP ' + r.status;
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return true;
-    } catch (e) { diag.lastError = 'send: ' + e.message; toast('Couldn’t reach the relay. Check your internet.'); renderStatus(); return false; }
+    } catch (e) { diag.lastError = 'send: ' + e.message; toast(String(e.message).includes('429') ? 'Too many taps, wait a few seconds' : 'Couldn’t reach the relay. Check your internet.'); renderStatus(); return false; }
   }
 
-  let esState = null, esRes = null;
+  let esState = null, esRes = null, retryT = null;
   function connect() {
+    clearTimeout(retryT);
     if (esState) esState.close();
     if (esRes) esRes.close();
-    fetch(RELAY + base + 's/json?poll=1&since=12h').then(r => { diag.relayOk = r.ok; return r.text(); }).then(t => {
-      for (const l of t.trim().split('\n').filter(Boolean)) { try { const ev = JSON.parse(l); if (ev.event === 'message') applyState(JSON.parse(ev.message)); } catch (e) {} }
+    // one stream: replays the machine's latest queue, then stays open for live updates
+    esState = new EventSource(RELAY + base + 's/sse?since=latest');
+    esState.onopen = () => { diag.relayOk = true; diag.stateStream = 'open'; renderStatus(); send({ t: 'sync' }); };
+    esState.onerror = () => {
+      diag.stateStream = 'reconnecting';
+      if (esState.readyState === EventSource.CLOSED) { diag.relayOk = false; probe(); retryT = setTimeout(connect, 15000); }
       renderStatus();
-    }).catch(e => { diag.relayOk = false; diag.lastError = 'poll: ' + e.message; renderStatus(); });
-    esState = new EventSource(RELAY + base + 's/sse');
-    esState.onopen = () => { diag.stateStream = 'open'; renderStatus(); send({ t: 'sync' }); };
-    esState.onerror = () => { diag.stateStream = 'reconnecting'; renderStatus(); };
+    };
     esState.onmessage = (m) => { try { const ev = JSON.parse(m.data); if (ev.event === 'message') applyState(JSON.parse(ev.message)); } catch (e) {} };
     esRes = new EventSource(RELAY + base + 'r/sse');
     esRes.onopen = () => { diag.resStream = 'open'; renderStatus(); };
-    esRes.onerror = () => { diag.resStream = 'reconnecting'; renderStatus(); };
+    esRes.onerror = () => { diag.resStream = esRes.readyState === EventSource.CLOSED ? 'closed' : 'reconnecting'; renderStatus(); };
     esRes.onmessage = (m) => {
       try {
         const ev = JSON.parse(m.data); if (ev.event !== 'message') return;
@@ -355,6 +357,14 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
         renderResults();
       } catch (e) {}
     };
+  }
+  // why did the stream fail? (shown under "Trouble connecting?")
+  function probe() {
+    fetch(RELAY + base + 's/json?poll=1&since=latest').then(r => {
+      diag.lastError = 'relay answered HTTP ' + r.status + (r.status === 429 ? ' (too many requests from this network, retrying)' : '');
+      if (r.ok) diag.relayOk = true;
+      renderStatus();
+    }).catch(e => { diag.lastError = 'relay unreachable: ' + e.message; renderStatus(); });
   }
   $('retry').addEventListener('click', () => { connect(); toast('Reconnecting…'); });
 
@@ -566,7 +576,7 @@ details pre{white-space:pre-wrap;background:rgba(255,255,255,.05);padding:10px;b
     const online = age !== null && age < 300;
     $('dot').className = 'dot ' + (online ? 'on' : (diag.relayOk === false ? 'off' : ''));
     $('liveTxt').textContent = online ? 'Live' : diag.relayOk === false ? 'Offline' : lastStateAt ? 'Machine asleep?' : 'Connecting…';
-    $('statusTxt').textContent = diag.relayOk === false ? 'Can’t reach the relay from this phone. Check your data or Wi-Fi.'
+    $('statusTxt').textContent = diag.relayOk === false ? 'Can’t reach the relay right now. Retrying on its own; tap “Trouble connecting?” for details.'
       : !lastStateAt ? 'Waiting for the machine… open the Karaoke app on it.'
       : online ? 'Connected to the machine · updated ' + (age < 5 ? 'just now' : ago(age))
       : 'Machine last seen ' + ago(age) + '. Is it on and connected?';
