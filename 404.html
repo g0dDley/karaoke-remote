@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Not found</title>
+<script>
+// any mistyped address on this site lands on the install page if it looks like one, otherwise the remote
+var p = location.pathname.toLowerCase();
+if (/apk|install|app/.test(p)) location.replace('/karaoke-remote/apk/');
+</script>
+<body style="background:#0d0b12;color:#fff;font:18px system-ui;padding:24px">
+<p>That page doesn't exist. <a style="color:#ff8a7a" href="/karaoke-remote/apk/">Go to the install page</a></p></body>
